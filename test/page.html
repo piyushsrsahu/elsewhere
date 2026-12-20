@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<!-- Clicks through the real page at many sizes and lists anything that looks wrong. Open over http: ?part=problems|places|flows &w=375,1280 &dark=1 -->
+<html><head><meta charset="utf-8"><title>Page tester</title>
+<style>body{margin:12px;font:14px/1.5 sans-serif}iframe{border:1px solid #999;display:block;margin:8px 0}</style></head><body><pre id="out">Running…</pre>
+<script>
+const ask = new URLSearchParams(location.search), KEY = 'elsewhere', kept = localStorage.getItem(KEY), bad = new Map()
+let checks = 0
+const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) })
+const note = (what, where) => { const l = bad.get(what) || []; l.push(where); bad.set(what, l) }
+const is = (ok, what, where) => { checks++; if (!ok) note(what, where) }
+let F, W, D
+const $ = id => D.getElementById(id)
+async function load(w, h, hash = '', docs = {}) {
+  if (F) F.remove()
+  localStorage.setItem(KEY, JSON.stringify({ docs }))
+  F = document.createElement('iframe'); F.width = w; F.height = h; F.src = `../index.html?${Math.random()}#${hash}`
+  document.body.append(F)
+  await new Promise(r => { F.onload = r })
+  W = F.contentWindow; D = F.contentDocument
+  W.addEventListener('error', e => note('script error: ' + e.message, W.location.hash)); W.addEventListener('unhandledrejection', e => note('promise error: ' + e.reason, W.location.hash))
+  if (ask.get('dark')) D.documentElement.dataset.theme = 'dark'
+  await D.fonts.ready; await tick()
+  if (!$('lost').hidden) throw new Error('the server dropped a file, so run this again')
+}
+// The same page with a few things about its world changed first: calm = reduced motion, claude = a stand-in for the account
+async function pretend(w, h, hash, { calm, claude, docs = {}, without }) {
+  if (F) F.remove()
+  localStorage.setItem(KEY, JSON.stringify({ docs }))
+  F = document.createElement('iframe'); F.width = w; F.height = h; document.body.append(F)
+  W = F.contentWindow; D = F.contentDocument
+  const html = (await (await fetch('../index.html')).text()).replace(/(src|href)="(js\/|style\.css)/g, '$1="../$2').replace(`js/${without}.js`, 'js/nowhere.js')
+  const there = new Promise(r => { F.onload = r })
+  D.open(); W.location.hash = hash
+  const real = W.matchMedia.bind(W)
+  if (calm) W.matchMedia = q => /reduced-motion/.test(q) ? { matches: true, addEventListener() {} } : real(q)
+  if (claude) W.claude = claude
+  W.addEventListener('error', e => note('script error: ' + e.message, W.location.hash))
+  D.write(html); D.close(); await there; D = F.contentDocument
+  await D.fonts.ready; await tick()
+}
+async function go(hash) {
+  if (W.location.hash === '#' + hash) return
+  const there = new Promise(r => W.addEventListener('hashchange', r, { once: true }))
+  W.location.hash = hash; await there; await tick()
+}
+const type = (id, v) => { $(id).value = v; $(id).dispatchEvent(new W.Event('input', { bubbles: true })) }
+const answer = v => { type('answer', v); $('form').requestSubmit() }
+const click = x => { const b = typeof x === 'string' ? D.querySelector(x) : x; if (!b) throw new Error('nothing to click: ' + x); b.click() }
+const seen = el => { const s = W.getComputedStyle(el), r = el.getBoundingClientRect(); return s.visibility !== 'hidden' && s.display !== 'none' && r.width > 1 && r.height > 1 && +s.opacity > 0 && !el.closest('.sr,[hidden]') }
+const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m }
+const lum = ([r, g, b]) => [r, g, b].map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0)
+const over = (a, b) => a.slice(0, 3).map((v, i) => v * a[3] + b[i] * (1 - a[3]))
+function ground(el) { const l = []; for (let e = el; e; e = e.parentElement) { const c = rgb(W.getComputedStyle(e).backgroundColor); if (c[3]) { l.push(c); if (c[3] === 1) break } } return l.reverse().reduce((b, c) => over(c, b), [255, 255, 255]) }
+// Everything a person could trip over, on whatever is showing
+function look(where) {
+  const w = W.innerWidth
+  is(D.documentElement.scrollWidth <= w, 'scrolls sideways', where)
+  const text = D.createTreeWalker(D.body, NodeFilter.SHOW_TEXT)
+  for (let n; n = text.nextNode();) {
+    const s = n.data.trim(), el = n.parentElement
+    if (!s || !el || /^(SCRIPT|STYLE)$/.test(el.tagName) || !seen(el)) continue
+    const c = W.getComputedStyle(el), size = parseFloat(c.fontSize), r = D.createRange(); r.selectNodeContents(n); const box = r.getBoundingClientRect()
+    is(!/undefined|NaN|\[object|`|\{\w*\}|Infinity/.test(s), 'broken text', `${where}: ${s.slice(0, 60)}`)
+    if (box.width) is(box.right <= w + 1 && box.left >= -1, 'text runs off the screen', `${where}: ${s.slice(0, 40)} ${Math.round(box.left)}..${Math.round(box.right)}`)
+    if (!el.closest('sup,sub,.m')) is(size >= 13, 'tiny text', `${where}: ${s.slice(0, 40)} ${size}px`)
+    const fg = rgb(c.color), bg = ground(el), a = lum(over(fg, bg)), b = lum(bg), k = (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+    if (!el.closest('canvas,[disabled]')) is(k >= (size >= 24 || (size >= 18.6 && +c.fontWeight >= 700) ? 3 : 4.5), 'weak contrast', `${where}: ${s.slice(0, 30)} ${k.toFixed(2)}`)
+  }
+  for (const b of D.querySelectorAll('button,a,input')) {
+    if (!seen(b)) continue
+    const r = b.getBoundingClientRect(), name = (b.getAttribute('aria-label') || b.textContent || (b.labels && b.labels[0] && b.labels[0].textContent) || '').trim()
+    is(name, 'no name for screen readers', `${where}: ${b.outerHTML.slice(0, 80)}`)
+    if (w < 900 && !b.matches('.cell')) is(r.height >= 43.5 || (b.labels && b.labels.length && b.type === 'range'), 'too small to tap', `${where}: ${name.slice(0, 30)} ${Math.round(r.width)}×${Math.round(r.height)}`)
+    if (b.tagName === 'INPUT' && b.type === 'text') is(parseFloat(W.getComputedStyle(b).fontSize) >= 16, 'phone zooms in on typing', where)
+  }
+  for (const c of D.querySelectorAll('canvas')) if (seen(c)) is(c.getBoundingClientRect().height > 20, 'flat picture', where)
+  const ids = [...D.querySelectorAll('[id]')].map(e => e.id); is(new Set(ids).size === ids.length, 'same id twice', where)
+}
+const sizes = (ask.get('w') || '360,1280').split(',').map(Number), tall = w => w < 560 ? 740 : 860
+async function problems() {
+  for (const w of sizes) {
+    await load(w, tall(w), 'thrown-ball')
+    for (const q of W.Q.P) {
+      await go(q.id); look(`${q.id} ${w} new`)
+      answer(q.right); const kept = JSON.stringify(W.store.docs); let visits = 0
+      for (; $('visit') && visits < 9; visits++) {
+        click('#visit'); const said = $('told').textContent, at = `${q.id} ${w} visit ${visits}`; look(at)
+        is($('lab').dataset.state === 'open' && /^One slip away/.test($('cap').textContent) && said.length > 30, 'visit not opened', at)
+        is(/You’re home/.test($('home').textContent) && $('answer').value === q.right && D.activeElement.matches('#visit, #onward'), 'visit moved your answer or the focus', at)
+        is(!/\byours\b|Your formula|\bYou have\b|Next time/.test(said), 'visit blames you', `${at}: ${said}`)
+      }
+      is(visits === q.like.length, 'not every slip can be visited', `${q.id} ${visits} of ${q.like.length}`); is(JSON.stringify(W.store.docs) === kept, 'a visit was saved', q.id)
+      for (const [n, s] of q.slips.entries()) {
+        answer(s); is($('lab').dataset.state === 'open', 'wrong answer not opened', `${q.id} ${s}`)
+        is($('say-here').textContent && $('say-there').textContent, 'says nothing', `${q.id} ${s}`)
+        if (n > 1 && w > 600) continue
+        for (const c of $('chips').children) { c.click(); if (n < 1) look(`${q.id} ${w} ${c.textContent}`) }
+        if (!$('hint').hidden) { click('#hint'); is($('told').textContent.length > 10, 'empty hint', `${q.id} ${s}`) }
+        if (!$('slip').hidden) click('#slip')
+        is($('told').textContent.length > 30, 'empty slip', `${q.id} ${s}`); look(`${q.id} ${w} ${s}`)
+      }
+      for (const d of $('dials').querySelectorAll('input')) { d.value = d.max; d.dispatchEvent(new W.Event('input', { bubbles: true })) }
+      look(`${q.id} ${w} sliders up`)
+      answer(q.right); is(/You’re home/.test($('home').textContent), 'right answer not home', q.id); look(`${q.id} ${w} home`)
+    }
+  }
+}
+const DAY = 864e5
+function past() { // a few weeks of mistakes
+  const docs = {}, P = W.Q.P, now = Date.now()
+  P.forEach((q, n) => { if (n % 2) return; docs[`u-${q.id}-x`] = { k: 'u', q: q.id, f: q.slips[n % q.slips.length], fam: 'other', t: now - (n % 9) * DAY - 1e5, n: 1 + n % 3 }; if (n % 4 === 0) docs['h-' + q.id] = { k: 'h', q: q.id, t: now - (n % 9) * DAY, n: 1 } })
+  docs['o-a'] = { k: 'o', name: 'Heat from a very long name that somebody typed without thinking about the space', right: 'P = σ A T^4', mine: 'σ A T^2', fam: 'power', t: now - 3 * DAY, n: 1, done: 0 }
+  docs['o-b'] = { k: 'o', name: '', right: 'E = (ħ^2/(2m)) (3π^2 n)^(2/3)', mine: '(ħ^2/m)(3π^2 n)^(2/3)', fam: 'number', t: now - 2 * DAY, n: 1, done: 0 }
+  docs['o-c'] = { k: 'o', name: 'Bragg', right: '3.97 nm', mine: '7.94 nm', fam: 'number', t: now - 2 * DAY, n: 2, done: 0 }
+  docs['o-d'] = { k: 'o', name: 'From a later version', right: '???', mine: '((', fam: 'number', t: now, n: 1, done: 0 }
+  return docs
+}
+async function places() {
+  for (const w of sizes) {
+    await load(w, tall(w), 'problems'); look(`problems ${w} new`)
+    const docs = past()
+    await go('atlas'); look(`atlas ${w} empty`)
+    await load(w, tall(w), 'problems', docs); look(`problems ${w}`)
+    for (const b of [...$('only').children].map(b => b.dataset.only)) { click(`[data-only="${b}"]`); look(`problems ${w} ${b}`) }
+    await go('atlas'); look(`atlas ${w}`); is(D.querySelectorAll('.world').length > 10, 'atlas is missing entries', w)
+    for (const h of ['ours', 'play', 'repair', 'your-own']) { await go(h); look(`${h} ${w}`) }
+    await go('ours'); click('#ours-try button'); look(`ours ${w} trying`)
+    await go('play'); click('#board [data-try]'); look(`play ${w} trying`)
+    await go('your-own'); for (const [r, m] of [['3.97 nm', '7.94 nm'], ['42', '17'], ['E = m c^2', 'm c'], ['x', ''], ['((', 'a'], ['2 eV', '2 J']]) { type('own-right', r); type('own-mine', m); $('form').requestSubmit(); look(`your-own ${w} ${r} | ${m}`) }
+  }
+}
+// Does the tester itself notice trouble? Break the page in five ways and count
+async function broken() {
+  await load(360, 740, 'thrown-ball'); look('fine'); const before = [...bad.values()].flat().length
+  D.body.insertAdjacentHTML('beforeend', '<div style="width:900px;height:9px"></div><p style="color:#ccc;background:#fff">pale words</p><p style="font-size:9px">small print</p><p>a `stray` tick</p><button></button><button style="height:20px">low</button>')
+  look('broken'); const n = bad.size; bad.clear()
+  is(before === 0 && n === 6, `tester is blind: saw ${n} of 6`, ''); W.foo = null; D.defaultView.setTimeout('foo.bar', 0)
+}
+const right = () => { const all = new Map(W.Q.P.map(q => [(q.ans.s ? (q.ans.s === 'f′' ? 'f′' : W.M.equation(q.ans.s)[0]) + ' = ' : '') + W.M.text(q.rightAst), q])); return s => all.get(s) }
+const label = el => el.querySelector('[aria-label]').getAttribute('aria-label')
+async function flows() {
+  // The very first visit opens on an example
+  await load(1280, 860); is($('lab').dataset.state === 'open' && /example/.test($('under').textContent), 'no example on a first visit', $('under').textContent)
+  is(!Object.keys(W.store.docs).length, 'the example was saved as a mistake', '')
+  // Nothing typed makes it fall over
+  await go('pendulum')
+  for (const s of ['', '=', '((', 'foo', 'L^^2', 'T = ', '√', '2π√(L/g', '7', 'L/0', '1e400 L', '<b>L</b>', 'L = g', '  ', 'sin', 'L g L g L g L g L g L g', '🙂']) { answer(s); look(`pendulum typing ${s}`); is($('under').textContent.trim() || $('lab').dataset.state === 'open' || !$('home').hidden, 'no reply to', s) }
+  // A link can carry an answer. It opens that universe and isn't saved, and a broken one just opens the problem
+  for (const [hash, says] of [['fast-probe=u+v', '1.5c'], ['warm-planet=Ts*sqrt(Rs/d)', 'Elsewhere, Earth sits at 120 °C'], ['light-into-water=n2*sin(theta1)/n1', 'perfect mirror'], ['thrown-ball=' + encodeURIComponent('v² sin θ / g'), '40.8 m']]) {
+    await load(1280, 860, hash); is($('lab').dataset.state === 'open' && $('say-there').textContent.replace(/\s/g, ' ').includes(says) && /example/.test($('under').textContent), 'a link opened the wrong universe', `${hash}: ${$('say-there').textContent}`)
+    is(!Object.keys(W.store.docs).length, 'a linked answer was saved', hash); look('link ' + hash)
+  }
+  for (const s of ['', '%', 'u+', '7', '((', '<img src=x onerror=boom()>', 'v'.repeat(5000)]) { await load(1280, 860, 'fast-probe=' + s); is($('title').textContent === 'Adding fast speeds' && seen($('answer')) && !D.querySelector('main img'), 'a broken link broke the page', s.slice(0, 30)); look('broken link') }
+  await go('pendulum')
+  // Keys put signs in the box
+  type('answer', ''); $('answer').focus(); for (const [k, v] of [['√(|)', '√()'], ['L', '√(L)']]) { click(`#keys [data-put="${k}"]`); is($('answer').value === v, 'key typed the wrong thing', `${k} gave ${$('answer').value}`) }
+  // Home, and on to a problem that isn’t home yet
+  answer('2π√(L/g)'); is(/You’re home/.test($('home').textContent), 'not home', 'pendulum'); click('#onward'); await tick(); await tick(); is(W.location.hash === '#sliding-block', 'next problem', W.location.hash)
+  // A slip you've really made is yours: it's saved, and it isn't offered as a visit
+  await load(1280, 860, 'pendulum'); answer('√(L/g)'); is(/you’re right/.test($('cap').textContent) && !$('visit'), 'a real mistake looks like a visit', $('cap').textContent)
+  answer('2π√(L/g)'); const laws = []; while ($('visit')) { click('#visit'); laws.push(label($('law'))) } is(laws.length === 2 && !laws.includes('T = √(L/g)'), 'offered a universe you made yourself', laws.join(' | '))
+  answer('√(g/L)'); is(/you’re right/.test($('cap').textContent) && Object.values(W.store.docs).filter(d => d.k === 'u').length === 2, 'a mistake after a visit is not saved', $('cap').textContent); look('mistake after a visit')
+  await go('two-slits'); is(!$('visit') && $('lab').dataset.state === 'closed', 'a visit followed you to the next problem', '')
+  // A slip comes back the next day, then after 3, 7, 21 and 60 days
+  const q = W.Q.P.find(q => q.id === 'two-slits'), back = n => { for (const d of Object.values(W.store.docs)) { d.t -= n * DAY; if (d.done) d.done -= n * DAY } }
+  await load(1280, 860, 'two-slits'); answer(q.slips[0]); await go('problems'); is(/tomorrow/.test($('today').textContent), 'slip not planned for tomorrow', $('today').textContent)
+  for (const [k, gap] of [1, 3, 7, 21, 60].entries()) {
+    back(gap); await go('atlas'); await go('problems'); is(/Due today/.test($('today').textContent) && D.querySelectorAll('#today button').length === 1, 'not due', `round ${k}: ${$('today').textContent}`)
+    click('#today button'); await tick(); await tick(); is(W.location.hash === '#two-slits', 'review opens the problem', W.location.hash); answer(q.right); await go('problems')
+    const next = [1, 3, 7, 21, 60, 60][k]; is($('today').textContent.includes(next === 1 ? 'tomorrow' : `in ${next} days`), 'wrong wait', `round ${k}: ${$('today').textContent}`)
+  }
+  back(60); await go('two-slits'); answer(q.slips[1]); await go('problems'); is(/tomorrow/.test($('today').textContent), 'a new slip starts again', $('today').textContent)
+  // Your own comes back too, and can be got right
+  await go('your-own'); type('own-right', 'P = σ A T^4'); type('own-mine', 'σ A T^3'); type('own-name', 'Star'); $('form').requestSubmit(); const id = Object.keys(W.store.docs).find(k => k[0] === 'o')
+  is(id, 'own mistake not kept', ''); back(1); await go('problems'); click('#today [data-own]'); await tick(); await tick(); is(W.location.hash === '#rematch' && /made from/.test($('ask').textContent), 'own review', $('ask').textContent)
+  look('rematch 1280'); answer('σ A T^3'); is($('lab').dataset.state === 'open', 'own review takes a wrong answer', ''); answer('σ A T^4'); is(/home|same formula/.test($('home').textContent), 'own review not home', $('home').textContent); is(W.store.docs[id].done, 'own review not ticked off', '')
+  // Remove and undo
+  await go('atlas'); const n = D.querySelectorAll('.world').length; click('[data-drop]'); is(D.querySelectorAll('.world').length === n - 1, 'not removed', ''); click('#toast button'); is(D.querySelectorAll('.world').length === n, 'undo', '')
+  click('[data-visit]'); await tick(); await tick(); is($('lab').dataset.state === 'open', 'go back there', W.location.hash)
+  // Find one of four: win every problem, lose a few
+  await load(1280, 860, 'ours'); const key = right(); let wins = 0
+  for (let k = 0; k < 60; k++) {
+    const four = [...$('four').children], me = four.filter(x => key(label(x))), lose = k % 6 === 5
+    is(me.length === 1, 'not exactly one of ours', four.map(label).join(' | ')); click(`#ours-try [data-i="${k % $('ours-try').children.length}"]`); look(`ours ${k}`)
+    if (lose) me[0].querySelector('[data-out]').click(); else for (const x of four) if (x !== me[0]) x.querySelector('[data-out]').click()
+    is((lose ? /crossed out our/ : /You found it/).test($('ours-end').textContent), 'ours ended wrong', $('ours-end').textContent.slice(0, 80)); look(`ours ${k} over`); wins = Math.max(wins, lose ? 0 : 1); click('#deal')
+  }
+  is(W.store.docs.ours.best === 5, 'best run', JSON.stringify(W.store.docs.ours))
+  // Repair: three in a row, then give up
+  await go('repair'); for (let k = 0; k < 4; k++) { const q = W.Q.P.find(q => $('title').textContent.toLowerCase() === 'repair: ' + q.title.toLowerCase()); is(q && $('lab').dataset.state === 'open', 'nothing to repair', $('title').textContent); look(`repair ${k}`); if (k === 3) { click('#hint'); click('#slip') } answer(q.right); is($('home').textContent.includes(k === 3 ? 'That’s 1 in' : `That’s ${k + 1} in`), 'repair count', $('home').textContent.slice(0, 60)); click('#onward') }
+}
+const frame = async (n = 8) => { while (n--) await new Promise(r => requestAnimationFrame(r)) }
+const inked = c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set(); for (let i = 0; i < d.length; i += 4 * 37) s.add(d[i] + ',' + d[i + 1] + ',' + d[i + 2] + ',' + d[i + 3]); return s.size > 1 }
+const shots = () => [...D.querySelectorAll('canvas')].filter(seen)
+// Reduced motion: every picture is drawn once, shows something, and then holds still. Needs the pane on screen.
+async function calm() {
+  await pretend(1280, 860, 'thrown-ball', { calm: true })
+  const wipe = W.CanvasRenderingContext2D.prototype.clearRect; W.drawn = 0
+  W.CanvasRenderingContext2D.prototype.clearRect = function (...a) { W.drawn++; return wipe.apply(this, a) }
+  for (const q of W.Q.P) for (const how of ['visit', 'slip']) {
+    await go(q.id); if (how === 'slip') answer(q.slips[0]); else { answer(q.right); click('#visit') } await frame()
+    const now = shots(), drawn = W.drawn; is(now.length === 2 && now.every(inked), 'blank still picture', `${q.id} ${how}`)
+    await new Promise(r => setTimeout(r, 60)); await frame(); is(W.drawn === drawn, 'moves under reduced motion', `${q.id} ${how}`)
+  }
+  for (const h of ['problems', 'ours', 'play']) { await go(h); if (h === 'ours') click('#ours-try button'); await frame(); const all = shots(); is(all.length > 3 && all.every(inked), 'blank still picture', `${h} ${all.filter(c => !inked(c)).length} of ${all.length}`) }
+}
+// A stand-in account, so that saving and coming back after an update can be tried in the real page
+function account(say = {}) {
+  const docs = new Map(Object.entries(say.docs || {})), watch = new Set(), log = []
+  const tell = () => { for (const f of watch) f({ metadata: { fromCache: false }, docs: [...docs].map(([id, d]) => ({ id, data: () => d })) }) }
+  const use = async name => say.none ? null : name === 'user' ? { id: async () => 'me' } : { collection: p => ({ onSnapshot: f => { watch.add(f); tell() }, doc: id => ({ set: async d => { log.push(p + ' ' + id); if (say.refuse) throw { code: 'permission-denied' }; docs.set(id, d); tell() }, delete: async () => { docs.delete(id); tell() } }) }) }
+  let keep
+  return { docs, log, claude: { use, hot: { data: say.hot || {}, snapshot: f => { keep = f }, ready: f => f(say.hot || {}) } }, snap: () => JSON.parse(JSON.stringify(keep())) }
+}
+async function saved() {
+  const a = account(); await pretend(1280, 860, 'pendulum', a); answer('2π√(g/L)'); await tick(); await tick()
+  is(a.docs.size === 1 && /^data\/users\/me u-/.test(a.log[0]), 'slip not saved to the account', JSON.stringify(a.log)); answer('2π√(L/g)'); await tick(); await tick(); is(a.docs.has('h-pendulum'), 'home not saved', [...a.docs.keys()].join())
+  await go('atlas'); is(/saved to your account/.test($('atlas').textContent), 'atlas does not say it is saved', ''); look('atlas saved')
+  const r = account(); await pretend(1280, 860, 'atlas', r); await tick(); await tick(); is(/haven’t been anywhere/.test($('atlas').textContent) && /saved to your account/.test($('atlas').textContent), 'a new atlas does not say where things go', $('atlas').textContent.slice(0, 250))
+  for (const [id, right, say] of [['pendulum', '2π√(L/g)', 'one problem right'], ['thrown-ball', 'v^2 sin(2θ)/g', '2 problems right']]) { await go(id); answer(right); await go('atlas'); await tick(); is($('atlas').textContent.includes(say) && /saved to your account/.test($('atlas').textContent), 'right answers leave no trace in the atlas', $('atlas').textContent.slice(0, 250)); look(`atlas, ${say}`) }
+  is(r.docs.size === 2, 'right answers not saved', [...r.docs.keys()].join())
+  const b = account({ docs: Object.fromEntries(a.docs) }); await pretend(1280, 860, 'atlas', b); await tick(); await tick(); is(D.querySelectorAll('.world').length === 1, 'another device does not see it', D.querySelectorAll('.world').length)
+  const c = account({ refuse: true }); await pretend(1280, 860, 'pendulum', c); answer('2π√(g/L)'); await tick(); await tick(); await go('atlas'); is(/saved in this browser/.test($('atlas').textContent) && D.querySelectorAll('.world').length === 1, 'a refusing account loses things', $('atlas').textContent.slice(0, 200))
+  const n = account({ none: true }); await pretend(1280, 860, 'pendulum', n); answer('2π√(g/L)'); await go('atlas'); is(/saved in this browser/.test($('atlas').textContent), 'no account', '')
+  // One file never arrives
+  for (const f of ['math', 'gate', 'store', 'app']) { await pretend(360, 740, 'problems', { without: f }); is(seen($('lost')) && [...D.querySelectorAll('main > section')].filter(seen).length === 1, 'a missing file shows half a page', f); look(`without ${f}`) }
+  for (const k of [...bad.keys()]) if (/^script error/.test(k)) bad.delete(k) // of course it breaks: what matters is what it shows
+  // An update arrives half way through: the page comes back where it was
+  const typedSo = async (hash, act) => { const x = account(); await pretend(1280, 860, hash, x); await act(); return x.snap() }
+  const again = async (hash, hot) => { await pretend(1280, 860, hash, account({ hot })); await tick() }
+  let hot = await typedSo('hall-voltage', async () => { const q = W.Q.P.find(q => q.id === 'hall-voltage'); answer(q.slips[0]) }); const was = hot.src; await again('hall-voltage', hot); is($('answer').value === was && $('lab').dataset.state === 'open', 'answer lost in an update', JSON.stringify(hot))
+  hot = await typedSo('hall-voltage', async () => type('answer', 'B I')); await again('hall-voltage', hot); is($('answer').value === 'B I' && $('lab').dataset.state !== 'open', 'half-typed answer lost', $('answer').value)
+  hot = await typedSo('your-own', async () => { type('own-right', 'E = m c^2'); type('own-mine', 'm c'); $('form').requestSubmit() }); await again('your-own', hot); is($('own-right').value === 'E = m c^2' && $('own-mine').value === 'm c' && $('lab').dataset.state === 'open', 'own formulas lost', JSON.stringify(hot))
+  hot = await typedSo('repair', async () => {}); const title = $('title').textContent; await again('repair', hot); is($('title').textContent === title, 'repair changed in an update', `${title} / ${$('title').textContent}`)
+}
+// All fifty walls, from the button on a solved problem to the last universe
+async function walls() {
+  await load(sizes[0], tall(sizes[0]), 'thrown-ball')
+  const lose = !!ask.get('lose'), key = right()
+  for (const q of W.Q.P) {
+    await go(q.id); answer(q.right); click('[data-wall]'); await tick(); await tick()
+    const tries = W.Checks.wall(q).tries, cells = [...D.querySelectorAll('.cell')], me = cells.find(c => key(c.getAttribute('aria-label')) === q); let steps = 0
+    is(cells.length === 48 && me, 'wall is short', `${q.id} ${cells.length}`); look(`${q.id} wall`)
+    while (steps++ < 14 && !$('again')) {
+      const pick = D.querySelectorAll('#board [data-pick]'), chips = D.querySelectorAll('#board [data-try]')
+      if (pick.length) { look(`${q.id} measuring`); [...pick].find(b => (b.dataset.pick === me.dataset.k) !== lose).click(); break }
+      const name = chips[0].innerHTML, t = tries.find(t => W.M.rich(t.name) === name); chips[0].click(); look(`${q.id} trying`)
+      const say = [...D.querySelectorAll('#board [data-say]')], hit = say.find(b => b.dataset.say === t.ours); is(hit, 'right answer not offered', `${q.id} ${name}`)
+      ;(lose && steps > 1 && say.find(b => b !== hit) || hit).click(); look(`${q.id} after ${steps}`)
+    }
+    is((lose ? /put out our|Only ours/ : /Only ours is left/).test($('left').textContent), 'wall ended wrong', `${q.id}: ${$('left').textContent}`); look(`${q.id} over`)
+  }
+}
+let done = () => {
+  $('toast'); if (kept == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, kept)
+  const s = [...bad].map(([k, l]) => `${k}: ${l.length}\n${[...new Set(l)].slice(0, 12).map(x => '    ' + x).join('\n')}`).join('\n')
+  document.getElementById('out').textContent = window.report = `${checks} checks, ${[...bad.values()].reduce((s, l) => s + l.length, 0)} problems in ${((performance.now()) / 1000).toFixed(0)} s\n${s}`
+}
+async function seed() { await load(400, 300, 'problems'); localStorage.setItem(KEY, JSON.stringify({ docs: past() })); done = () => { document.getElementById('out').textContent = window.report = 'seeded, 0 checks,' } }
+const parts = { problems, places, flows, walls, broken, seed, calm, saved }
+addEventListener('load', () => { const run = parts[ask.get('part') || 'places'] || window[ask.get('part')]; run().catch(e => note('stopped: ' + e.stack, '')).then(() => done()) })
+</script></body></html>

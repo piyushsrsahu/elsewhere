@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Elsewhere physics</title>
+<meta name="claude:search" content="A physics practice page with dozens of problems, from thrown balls to electrons tunnelling through walls. You type a formula. If it is wrong, the page animates the universe where it would be right next to ours, names the exact slip, and shows the quick check that would have caught it. It also compares any two formulas or numbers of your own, has games about ruling out wrong universes, brings old mistakes back when they are due, and keeps an atlas of them. White on one side, a flat bright colour on the other.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Type a physics formula. If it’s wrong, Elsewhere builds the universe where it would be right, runs it next to ours, and names the slip.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://piyushsrsahu.github.io/elsewhere/">
+<meta property="og:title" content="Elsewhere: physics for wrong answers">
+<meta property="og:description" content="Type a physics formula. If it’s wrong, Elsewhere builds the universe where it would be right, runs it next to ours, and names the slip.">
+<meta property="og:image" content="https://piyushsrsahu.github.io/elsewhere/assets/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two universes side by side. Here, a ball thrown straight up comes straight back down to your hand. Elsewhere, it lands 40.8 m away.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="#problems">Elsewhere</a>
+  <nav id="nav" aria-label="Main">
+    <a href="#problems">Problems</a>
+    <a href="#play">Play</a>
+    <a href="#your-own">Your own</a>
+    <a href="#atlas">Atlas</a>
+  </nav>
+</header>
+
+<main>
+  <section class="lab" id="lab" data-state="closed" hidden>
+    <div class="ask">
+      <div class="which">
+        <h1 id="title">Thrown ball</h1>
+        <div class="step" id="step">
+          <a id="prev" href="#problems" aria-label="Previous problem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+          <a id="next" href="#problems" aria-label="Next problem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+        </div>
+      </div>
+      <nav class="games" id="other" aria-label="Games" hidden></nav>
+      <p class="q" id="ask"></p>
+      <p class="gate" id="gate" hidden></p>
+
+      <form id="form" autocomplete="off">
+        <div class="row" id="one">
+          <label for="answer"><span class="m" id="lhs"></span><span class="m">=</span></label>
+          <input id="answer" type="text" aria-label="Your answer" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+          <button class="go" type="submit">Go</button>
+        </div>
+        <div class="both" id="both" hidden>
+          <label for="own-right">Right answer</label>
+          <input id="own-right" type="text" placeholder="P = σ A T^4" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">
+          <label for="own-mine">You wrote</label>
+          <input id="own-mine" type="text" placeholder="σ A T^2" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+          <label for="own-name">Name it</label>
+          <div class="row">
+            <input id="own-name" class="plain" type="text" maxlength="80" placeholder="Optional" enterkeyhint="go">
+            <button class="go" type="submit">Go</button>
+          </div>
+        </div>
+      </form>
+      <div class="keys" id="keys" role="group" aria-label="Symbols"></div>
+      <div class="under" id="under"></div>
+      <div class="home" id="home" hidden></div>
+    </div>
+
+    <div class="sky" id="sky" hidden>
+      <p class="cap" id="cap">In this universe, you’re right:</p>
+      <div class="law" id="law"></div>
+      <div class="acts" id="acts">
+        <button type="button" id="hint">Give me a hint</button>
+        <button type="button" id="slip">Show the slip</button>
+      </div>
+      <div class="told" id="told" aria-live="polite"></div>
+    </div>
+
+    <div class="half here">
+      <h2 id="say-here"></h2>
+      <div class="pic"><canvas id="pic-here" role="img"></canvas><button type="button" class="hear" id="hear-here" hidden>Listen</button></div>
+    </div>
+    <div class="half there" id="there" hidden>
+      <h2 id="say-there"></h2>
+      <div class="pic"><canvas id="pic-there" role="img"></canvas><button type="button" class="hear" id="hear-there" hidden>Listen</button></div>
+    </div>
+
+    <div class="more" id="more">
+      <div class="bar">
+        <div class="chips" id="chips" role="group" aria-label="Where to look"></div>
+        <button type="button" class="play" id="play"></button>
+      </div>
+      <p class="match" id="match" hidden></p>
+      <div class="cols">
+        <div>
+          <p class="why" id="why" hidden></p>
+          <h3 id="dials-name">Your numbers</h3>
+          <div class="dials" id="dials"></div>
+        </div>
+        <div id="fx" hidden>
+          <table>
+            <thead><tr><th scope="col">What changes when you…</th><th scope="col">Here</th><th scope="col">Elsewhere</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="crowd" hidden>
+    <nav class="games" aria-label="Games"></nav>
+    <h1 id="left" tabindex="-1"></h1>
+    <p class="q" id="play-ask"></p>
+    <div class="board" id="board"></div>
+    <p class="peek" id="peek"></p>
+    <div class="wall" id="wall" role="group" aria-label="Universes"></div>
+    <div class="alone" id="alone" hidden><canvas id="pic-alone" aria-hidden="true"></canvas></div>
+  </section>
+
+  <section class="page" id="ours" hidden>
+    <nav class="games" aria-label="Games"></nav>
+    <h1 id="ours-title" tabindex="-1">Which one is ours?</h1>
+    <p class="q" id="ours-ask"></p>
+    <p class="lede" id="ours-say" aria-live="polite"></p>
+    <div class="chips" id="ours-try" role="group" aria-label="Experiments"></div>
+    <div class="four" id="four"></div>
+    <div class="home" id="ours-end" hidden></div>
+  </section>
+
+  <section class="page" id="problems" hidden>
+    <h1>Problems</h1>
+    <p class="lede" id="tally"></p>
+    <div class="today" id="today" hidden></div>
+    <div class="chips" id="only" role="group" aria-label="Show only"></div>
+    <div id="list"></div>
+  </section>
+
+  <section class="page" id="atlas" hidden></section>
+
+  <section class="page" id="lost" hidden>
+    <h1>Part of this page didn’t load</h1>
+    <p class="lede">It’s usually the connection. What you’ve done so far is safe.</p>
+    <button type="button" class="go" onclick="location.reload()">Load it again</button>
+  </section>
+</main>
+
+<p class="sr" id="live" aria-live="polite"></p>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+// A file that never arrives says so, instead of leaving half a page
+addEventListener('error', e => {
+  if (e.target.src) for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'lost'
+}, true)
+</script>
+<script src="js/math.js"></script>
+<script src="js/problems.js"></script>
+<script src="js/gate.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/gate-scenes.js"></script>
+<script src="js/numbers.js"></script>
+<script src="js/checks.js"></script>
+<script src="js/own.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

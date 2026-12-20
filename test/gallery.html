@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Every scene at once, for checking by eye. ?from=0&to=5 or ?ids=recoil,pendulum &slip=0 &moment=auto &t=still &w=420&h=300 &dark=1 -->
+<html><head><meta charset="utf-8"><title>Scene gallery</title>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
+<style>body{margin:8px;font:13px "Hanken Grotesk",sans-serif;background:#ccc}.r{display:inline-block;margin:0 8px 10px 0;vertical-align:top}.r div{display:flex}canvas{display:block}p{margin:0 0 3px;max-width:840px}</style></head><body>
+<script>for (const f of ['math', 'problems', 'gate', 'scenes', 'gate-scenes']) document.write(`<script src="../js/${f}.js?${Date.now()}"><\/script>`)</script>
+<script>
+const q0 = new URLSearchParams(location.search), g = (k, d) => q0.has(k) ? q0.get(k) : d
+const W = +g('w', 420), H = +g('h', 300), dark = g('dark') === '1', list = g('ids') ? g('ids').split(',').map(id => Q.P.find(q => q.id === id)) : Q.P.slice(+g('from', 0), +g('to', Q.P.length)), jobs = []
+if (dark) document.body.style.background = '#333', document.body.style.color = '#fff'
+for (const q of list) {
+  const src = g('src') || q.slips[+g('slip', 0) % q.slips.length], j = Q.judge(q, src)
+  const each = g('moment', 'auto') === 'all' ? q.moments.map((_, i) => i) : [g('moment', 'auto') === 'auto' ? Q.best(q, j.ast).i : +g('moment')]
+  for (const i of each) {
+    const r = Q.tell(q, i, j.ast), row = document.createElement('div'), p = document.createElement('p'), d = document.createElement('div')
+    row.className = 'r'; p.textContent = `${q.title} / ${i < 0 ? 'free' : q.moments[i].n} / ${M.text(j.ast)}  ·  ${r.here}  ·  ${r.there}`; row.append(p, d)
+    for (const here of [true, false]) {
+      const c = document.createElement('canvas'), k = devicePixelRatio; c.width = W * k; c.height = H * k; c.style.width = W + 'px'
+      const pal = Scenes.palette(j.fam || 'other', here, dark); c.style.background = pal.bg; d.append(c)
+      jobs.push({ c, k, q, pal, o: { ...r, here, x: here ? r.t : r.u, law: here ? r.g : r.f, m: q.moments[i] } })
+    }
+    document.body.append(row)
+  }
+}
+const t0 = performance.now()
+function draw() {
+  for (const { c, k, q, pal, o } of jobs) {
+    const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, W, H)
+    const t = g('t', 'still'), len = Scenes.loop(q.id, o)
+    Scenes.play(q.id, Scenes.pen(x, W, H, pal), { ...o, T: t === 'still' ? Scenes.still(q.id, o) : t === 'run' ? (performance.now() - t0) / 1000 % len : Math.min(+t, len - .01) })
+  }
+  if (g('t') === 'run') requestAnimationFrame(draw)
+}
+document.fonts.ready.then(draw); draw(); setTimeout(draw, 800)
+</script></body></html>
