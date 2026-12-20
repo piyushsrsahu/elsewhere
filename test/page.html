@@ -30,7 +30,7 @@ async function pretend(w, h, hash, { calm, claude, docs = {}, without }) {
   W = F.contentWindow; D = F.contentDocument
   const html = (await (await fetch('../index.html')).text()).replace(/(src|href)="(js\/|style\.css)/g, '$1="../$2').replace(`js/${without}.js`, 'js/nowhere.js')
   const there = new Promise(r => { F.onload = r })
-  D.open(); W.location.hash = hash
+  D.open(); if (hash) { const moved = new Promise(r => W.addEventListener('hashchange', r, { once: true })); W.location.hash = hash; await moved } // or it reaches the new page as if somebody had clicked
   const real = W.matchMedia.bind(W)
   if (calm) W.matchMedia = q => /reduced-motion/.test(q) ? { matches: true, addEventListener() {} } : real(q)
   if (claude) W.claude = claude
